@@ -441,7 +441,7 @@ def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
             axs.append(f.add_axes([0.22, 0.16, 0.56, 0.76]))
             caxs.append(f.add_axes([0.80, 0.16, 0.035, 0.76]))
             figs.append(f)
-        labels = [(rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{NN}}}} + \log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{true}}}}$",
+        labels = [(rf"$\log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{true}}}} - \log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{NN}}}}$",
                    rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1}}$")
                   for s in ("exp", "obs", r"exp,\,Asimov", r"obs,\,Asimov")]
         _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, same_y=True, plain_x=True, **kw)
