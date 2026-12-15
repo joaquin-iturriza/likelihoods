@@ -10,7 +10,9 @@ for the four delta-nLL outputs: pre-fit expected, observed, pre-fit expected Asi
 observed Asimov.
 
 Usage:
-    python validation_plots.py [--max-events N] [--out-dir DIR] [model1.onnx ...]
+    python validation_plots.py [--max-events N] [--out-dir DIR] [--panels] [model1.onnx ...]
+
+--panels also writes each residual panel as its own figure, with the 2x2's axis ranges.
 
 If no model files are given, all *.onnx in models_onnx/ are processed.
 """
@@ -281,7 +283,10 @@ def _apply_style(ax, xlabel, ylabel, subtitle):
     ax.tick_params(labelsize=_FONTSIZE - 1)
 
 
-def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None, pct_obs=None):
+def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None, pct_obs=None,
+               caxes=None, labels=None, subtitles=True):
+    """caxes: one colorbar axis per panel (fixed layout) instead of stealing room from each panel;
+    labels: one (xlabel, ylabel) per panel instead of the shared pair; subtitles=False: no panel titles."""
     #fig.suptitle(title, fontsize=_FONTSIZE + 2, y=1.01)
 
     cmap = plt.cm.plasma.copy()
@@ -295,7 +300,7 @@ def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None,
     x_limits = {i: (-exp_abs, exp_abs) for i in _EXP_IDX}
     x_limits.update({i: (-obs_abs, obs_abs) for i in _OBS_IDX})
 
-    for i, (ax, subtitle) in enumerate(zip(axes.flat, SUBPLOT_TITLES)):
+    for i, (ax, subtitle) in enumerate(zip(np.ravel(axes), SUBPLOT_TITLES)):
         x, y = xs[i], ys[i]
 
         x_lo, x_hi = x_limits[i]
@@ -314,14 +319,18 @@ def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None,
             norm=LogNorm(vmin=1, vmax=counts.max()),
             cmap=cmap, rasterized=True,
         )
-        cb = plt.colorbar(im, ax=ax)
+        if caxes is None:
+            cb = ax.figure.colorbar(im, ax=ax)
+        else:
+            cb = ax.figure.colorbar(im, cax=caxes[i])
         cb.set_label("counts", fontsize=_FONTSIZE - 1)
         cb.ax.tick_params(labelsize=_FONTSIZE - 1)
 
         ax.axvline(0, color="black", lw=0.6, ls="--")
         ax.set_xlim(x_lo, x_hi)
         ax.set_ylim(y_lo, y_hi)
-        _apply_style(ax, xlabel, ylabel, subtitle)
+        xl, yl = labels[i] if labels is not None else (xlabel, ylabel)
+        _apply_style(ax, xl, yl, subtitle if subtitles else "")
 
 
 def _symlog_bins(lo: float, hi: float, linthresh: float,
@@ -389,21 +398,44 @@ def make_histogram_plots(nLLs_truth: np.ndarray, title: str, out_dir: str, stem:
         print(f"  Saved: {out_path}")
 
 
+PANEL_SLUGS = ["prefit_exp", "obs", "prefit_expA", "obsA"]
+
+
 def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
-                       title: str, out_path: str, pct=None, pct_exp=None, pct_obs=None) -> None:
+                       title: str, out_path: str, pct=None, pct_exp=None, pct_obs=None,
+                       panels: bool = False) -> None:
     residuals = nLLs_pred - nLLs_truth
     xs = [residuals[:, i] for i in range(4)]
     ys = [nLLs_truth[:, i] for i in range(4)]
+    kw = dict(xlabel=r"$\mathrm{nLL}_{1,\mathrm{pred}} - \mathrm{nLL}_{1,\mathrm{truth}}$",
+              ylabel=r"$\mathrm{nLL}_{1,\mathrm{truth}}$",
+              title=title, pct=pct, pct_exp=pct_exp, pct_obs=pct_obs)
 
     fig, axes = plt.subplots(2, 2, figsize=(11, 10))
-    _make_plot(fig, axes, xs, ys,
-               xlabel=r"$\mathrm{nLL}_{1,\mathrm{pred}} - \mathrm{nLL}_{1,\mathrm{truth}}$",
-               ylabel=r"$\mathrm{nLL}_{1,\mathrm{truth}}$",
-               title=title, pct=pct, pct_exp=pct_exp, pct_obs=pct_obs)
+    _make_plot(fig, axes, xs, ys, **kw)
     fig.tight_layout()
     _savefig_pair(fig, out_path)
     plt.close(fig)
     print(f"  Saved: {out_path}")
+
+    if panels:
+        # the same four panels (data, bins, axis ranges) one figure each, in a fixed layout so every panel of
+        # every analysis has the same page and plot-box size; no title, the y label names the likelihood
+        figs, axs, caxs = [], [], []
+        for _ in range(4):
+            f = plt.figure(figsize=(5.5, 5))
+            axs.append(f.add_axes([0.22, 0.16, 0.56, 0.76]))
+            caxs.append(f.add_axes([0.80, 0.16, 0.035, 0.76]))
+            figs.append(f)
+        labels = [(r"prediction $-$ truth", rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1}}$")
+                  for s in ("exp", "obs", r"exp,\,Asimov", r"obs,\,Asimov")]
+        _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, **kw)
+        stem = out_path[:-4] if out_path.lower().endswith((".pdf", ".png")) else out_path
+        for f, slug in zip(figs, PANEL_SLUGS):
+            for ext in (".pdf", ".png"):      # no bbox_inches="tight": it would crop each panel differently
+                f.savefig(f"{stem}_{slug}{ext}", dpi=150)
+            plt.close(f)
+        print(f"  Saved: {stem}_{{{','.join(PANEL_SLUGS)}}}.pdf")
 
 
 def make_relative_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
@@ -433,7 +465,7 @@ def make_relative_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
 # Main
 # ---------------------------------------------------------------------------
 
-def process_model(onnx_path: str, out_dir: str, max_events: int | None) -> None:
+def process_model(onnx_path: str, out_dir: str, max_events: int | None, panels: bool = False) -> None:
     model_name = os.path.splitext(os.path.basename(onnx_path))[0]
     print(f"\n=== {model_name} ===")
 
@@ -509,7 +541,7 @@ def process_model(onnx_path: str, out_dir: str, max_events: int | None) -> None:
     make_residual_plot(
         nLL1_truth, nLL1_pred, analysis,
         os.path.join(out_dir, f"{model_name}_residuals_final.pdf"),
-        pct_exp=pct_exp_final, pct_obs=pct_obs_final,
+        pct_exp=pct_exp_final, pct_obs=pct_obs_final, panels=panels,
     )
     make_relative_residual_plot(
         nLL1_truth, nLL1_pred, analysis,
@@ -523,7 +555,7 @@ def process_model(onnx_path: str, out_dir: str, max_events: int | None) -> None:
         make_residual_plot(
             nLL1_truth, nLL1_pred, analysis,
             os.path.join(out_dir, f"{model_name}_residuals_{suf}.pdf"),
-            pct=pct,
+            pct=pct, panels=panels,
         )
         make_relative_residual_plot(
             nLL1_truth, nLL1_pred, analysis,
@@ -541,6 +573,8 @@ def main() -> None:
                         help="Max test events per model (default: %(default)s; 0 = all)")
     parser.add_argument("--out-dir", default=os.path.join(BASE_DIR, "validation_plots"),
                         help="Output directory for plots (default: %(default)s)")
+    parser.add_argument("--panels", action="store_true",
+                        help="also write each residual panel as its own figure (<stem>_<panel>.pdf/.png)")
     args = parser.parse_args()
 
     max_events = args.max_events or None
@@ -559,7 +593,7 @@ def main() -> None:
 
     for path in onnx_files:
         try:
-            process_model(path, args.out_dir, max_events)
+            process_model(path, args.out_dir, max_events, panels=args.panels)
         except Exception as e:
             print(f"  ERROR: {e}")
             import traceback; traceback.print_exc()
