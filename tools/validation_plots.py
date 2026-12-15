@@ -133,6 +133,10 @@ def load_test_split(cfg: dict, standardization: dict, max_events: int | None):
                        lambda m: os.environ.get(m.group(1), m.group(2) or ""), data_path)
     if not os.path.isabs(data_path):
         data_path = os.path.join(BASE_DIR, data_path)
+    # older exports stored the absolute data path of the site they were trained on: off that site, read
+    # the same dataset from this site's DATA_DIR
+    if not os.path.isfile(os.path.join(data_path, f"{dataset}.npy")) and os.environ.get("DATA_DIR"):
+        data_path = os.environ["DATA_DIR"]
 
     train_frac, _, val_frac = cfg["data"]["train_test_val"]
     subsample = cfg["data"].get("subsample")
