@@ -278,8 +278,14 @@ def _savefig_pair(fig, out_path: str) -> None:
         fig.savefig(stem + ext, dpi=150, bbox_inches="tight")
 
 
-def _apply_style(ax, xlabel, ylabel, subtitle):
-    ax.xaxis.set_major_formatter(_sci_formatter())
+def _plain_formatter():
+    f = ScalarFormatter(useOffset=False)
+    f.set_scientific(False)
+    return f
+
+
+def _apply_style(ax, xlabel, ylabel, subtitle, plain_x=False):
+    ax.xaxis.set_major_formatter(_plain_formatter() if plain_x else _sci_formatter())
     ax.yaxis.set_major_formatter(_sci_formatter())
     ax.set_xlabel(xlabel, fontsize=_FONTSIZE)
     ax.set_ylabel(ylabel, fontsize=_FONTSIZE)
@@ -288,9 +294,11 @@ def _apply_style(ax, xlabel, ylabel, subtitle):
 
 
 def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None, pct_obs=None,
-               caxes=None, labels=None, subtitles=True):
+               caxes=None, labels=None, subtitles=True, same_y=False, plain_x=False):
     """caxes: one colorbar axis per panel (fixed layout) instead of stealing room from each panel;
-    labels: one (xlabel, ylabel) per panel instead of the shared pair; subtitles=False: no panel titles."""
+    labels: one (xlabel, ylabel) per panel instead of the shared pair; subtitles=False: no panel titles;
+    same_y: one y range for all four panels (the union of theirs); plain_x: x tick labels as plain numbers
+    (0.01, 10), no x10^n multiplier."""
     #fig.suptitle(title, fontsize=_FONTSIZE + 2, y=1.01)
 
     cmap = plt.cm.plasma.copy()
@@ -303,13 +311,15 @@ def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None,
     obs_abs = max(abs(_finite_range(xs[i], _po)[j]) for i in _OBS_IDX for j in (0, 1))
     x_limits = {i: (-exp_abs, exp_abs) for i in _EXP_IDX}
     x_limits.update({i: (-obs_abs, obs_abs) for i in _OBS_IDX})
+    y_ranges = [_finite_range(ys[i], _pe if i in _EXP_IDX else _po) for i in range(len(ys))]
+    if same_y:
+        y_ranges = [(min(r[0] for r in y_ranges), max(r[1] for r in y_ranges))] * len(ys)
 
     for i, (ax, subtitle) in enumerate(zip(np.ravel(axes), SUBPLOT_TITLES)):
         x, y = xs[i], ys[i]
 
         x_lo, x_hi = x_limits[i]
-        _pi = _pe if i in _EXP_IDX else _po
-        y_lo, y_hi = _finite_range(y, _pi)
+        y_lo, y_hi = y_ranges[i]
 
         n_bins = max(40, min(80, int(np.sqrt(len(x) / 10))))
         counts, xedges, yedges = np.histogram2d(
@@ -334,7 +344,7 @@ def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None,
         ax.set_xlim(x_lo, x_hi)
         ax.set_ylim(y_lo, y_hi)
         xl, yl = labels[i] if labels is not None else (xlabel, ylabel)
-        _apply_style(ax, xl, yl, subtitle if subtitles else "")
+        _apply_style(ax, xl, yl, subtitle if subtitles else "", plain_x=plain_x)
 
 
 def _symlog_bins(lo: float, hi: float, linthresh: float,
@@ -433,7 +443,7 @@ def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
             figs.append(f)
         labels = [(r"prediction $-$ truth", rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1}}$")
                   for s in ("exp", "obs", r"exp,\,Asimov", r"obs,\,Asimov")]
-        _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, **kw)
+        _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, same_y=True, plain_x=True, **kw)
         stem = out_path[:-4] if out_path.lower().endswith((".pdf", ".png")) else out_path
         for f, slug in zip(figs, PANEL_SLUGS):
             for ext in (".pdf", ".png"):      # no bbox_inches="tight": it would crop each panel differently
