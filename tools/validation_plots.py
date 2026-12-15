@@ -28,6 +28,7 @@ import onnxruntime as ort
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 from matplotlib.colors import LogNorm
 from matplotlib.ticker import ScalarFormatter
 import yaml
@@ -278,14 +279,13 @@ def _savefig_pair(fig, out_path: str) -> None:
         fig.savefig(stem + ext, dpi=150, bbox_inches="tight")
 
 
-def _plain_formatter():
-    f = ScalarFormatter(useOffset=False)
-    f.set_scientific(False)
-    return f
-
-
 def _apply_style(ax, xlabel, ylabel, subtitle, plain_x=False):
-    ax.xaxis.set_major_formatter(_plain_formatter() if plain_x else _sci_formatter())
+    if plain_x:   # plain numbers, shortest form (0.05, -0.025, 10), few enough ticks not to collide
+        ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(nbins=4, steps=[1, 2, 5, 10]))
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(
+            lambda v, _: "0" if abs(v) < 1e-12 else f"{v:.6g}".replace("-", "$-$")))
+    else:
+        ax.xaxis.set_major_formatter(_sci_formatter())
     ax.yaxis.set_major_formatter(_sci_formatter())
     ax.set_xlabel(xlabel, fontsize=_FONTSIZE)
     ax.set_ylabel(ylabel, fontsize=_FONTSIZE)
