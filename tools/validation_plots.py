@@ -500,7 +500,16 @@ def make_relative_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
 # Main
 # ---------------------------------------------------------------------------
 
-def process_model(onnx_path: str, out_dir: str, max_events: int | None, panels: bool = False) -> None:
+def _base_data_cfg(path: str) -> dict:
+    """The data block (dataset, data_path, split) of a base model: its ONNX's run_config or a run YAML."""
+    if path.endswith(".onnx"):
+        md = {p.key: p.value for p in onnx.load(path).metadata_props}
+        return yaml.safe_load(md["run_config"])["data"]
+    return yaml.safe_load(open(path))["data"]
+
+
+def process_model(onnx_path: str, out_dir: str, max_events: int | None, panels: bool = False,
+                  test_from: str | None = None) -> None:
     model_name = os.path.splitext(os.path.basename(onnx_path))[0]
     print(f"\n=== {model_name} ===")
 
@@ -522,6 +531,13 @@ def process_model(onnx_path: str, out_dir: str, max_events: int | None, panels: 
     nll_lo = standardization.get("nLLs_lo")
     nll_hi = standardization.get("nLLs_hi")
     nll_bounds = ({"lo": nll_lo, "hi": nll_hi} if nll_lo is not None else {})
+
+    # a fine-tune's own test set holds only its new scan points: evaluate it instead on its base model's
+    # test block (never in the fine-tune's training), with the base split and this model's preprocessing
+    if test_from:
+        base = _base_data_cfg(test_from)
+        cfg["data"] = {**cfg["data"], **{k: base.get(k) for k in ("dataset", "data_path", "train_test_val", "subsample")}}
+        print(f"  Test set from {test_from}: {cfg['data']['dataset']}")
 
     # --- load test data ---
     print("  Loading test data ...")
@@ -617,6 +633,9 @@ def main() -> None:
                         help="redraw only the panels from saved <model>_preds.npz files (no ONNX, no data needed)")
     parser.add_argument("--cut", default="final",
                         help="with --from-preds: 'final' (the per-dataset cuts), 'nocut', or a percentile like 99.9")
+    parser.add_argument("--test-from", nargs="+", metavar="BASE",
+                        help="one per model: take the test split (dataset, data path, split fractions, subsample) "
+                             "from this base model's ONNX or run YAML, e.g. to evaluate a fine-tune on its base model's test set")
     args = parser.parse_args()
 
     if args.from_preds:
@@ -648,9 +667,12 @@ def main() -> None:
         print("No ONNX files found.")
         sys.exit(1)
 
-    for path in onnx_files:
+    if args.test_from and len(args.test_from) != len(onnx_files):
+        sys.exit("--test-from needs one base per model")
+    for i, path in enumerate(onnx_files):
         try:
-            process_model(path, args.out_dir, max_events, panels=args.panels)
+            process_model(path, args.out_dir, max_events, panels=args.panels,
+                          test_from=args.test_from[i] if args.test_from else None)
         except Exception as e:
             print(f"  ERROR: {e}")
             import traceback; traceback.print_exc()
