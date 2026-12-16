@@ -334,10 +334,13 @@ def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None,
         )
         if caxes is None:
             cb = ax.figure.colorbar(im, ax=ax)
-        else:
+        elif caxes[i] is not None:
             cb = ax.figure.colorbar(im, cax=caxes[i])
-        cb.set_label("counts", fontsize=_FONTSIZE - 1)
-        cb.ax.tick_params(labelsize=_FONTSIZE - 1)
+        else:
+            cb = None
+        if cb is not None:
+            cb.set_label("counts", fontsize=_FONTSIZE - 1)
+            cb.ax.tick_params(labelsize=_FONTSIZE - 1)
 
         ax.axvline(0, color="black", lw=0.6, ls="--")
         ax.set_xlim(x_lo, x_hi)
@@ -432,24 +435,42 @@ def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
     print(f"  Saved: {out_path}")
 
     if panels:
-        # the same four panels (data, bins, axis ranges) one figure each, in a fixed layout so every panel of
-        # every analysis has the same page and plot-box size; no title, the y label names the likelihood
-        figs, axs, caxs = [], [], []
-        for _ in range(4):
-            f = plt.figure(figsize=(5.5, 5))
-            axs.append(f.add_axes([0.22, 0.16, 0.56, 0.76]))
-            caxs.append(f.add_axes([0.80, 0.16, 0.035, 0.76]))
-            figs.append(f)
-        labels = [(rf"$\log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{true}}}} - \log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{NN}}}}$",
-                   rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1}}$")
-                  for s in ("exp", "obs", r"exp,\,Asimov", r"obs,\,Asimov")]
-        _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, same_y=True, plain_x=True, same_z=True, **kw)
         stem = out_path[:-4] if out_path.lower().endswith((".pdf", ".png")) else out_path
-        for f, slug in zip(figs, PANEL_SLUGS):
-            for ext in (".pdf", ".png"):      # no bbox_inches="tight": it would crop each panel differently
-                f.savefig(f"{stem}_{slug}{ext}", dpi=150)
-            plt.close(f)
-        print(f"  Saved: {stem}_{{{','.join(PANEL_SLUGS)}}}.pdf")
+        make_panels(nLLs_truth, nLLs_pred, stem, pct=pct, pct_exp=pct_exp, pct_obs=pct_obs)
+
+
+# panel geometry in inches: every panel has the same plot box, only the last (rightmost in the paper) carries the
+# colour bar, which all four share, so its page is wider; include them in LaTeX at the same height
+_BOX_W, _BOX_H, _LEFT, _BOTTOM, _TOP, _RIGHT = 3.1, 3.8, 1.2, 0.8, 0.4, 0.3
+_CB_GAP, _CB_W, _CB_RIGHT = 0.12, 0.19, 0.8
+
+
+def make_panels(nLLs_truth, nLLs_pred, stem, pct=None, pct_exp=None, pct_obs=None):
+    """The four residual panels, one figure each (<stem>_<panel>.pdf/.png): no title, the axes name the likelihood,
+    one y range and one colour scale for all four, the colour bar only on the last panel."""
+    residuals = nLLs_pred - nLLs_truth
+    xs = [residuals[:, i] for i in range(4)]
+    ys = [nLLs_truth[:, i] for i in range(4)]
+    figs, axs, caxs = [], [], []
+    for i in range(4):
+        last = i == 3
+        fw = _LEFT + _BOX_W + (_CB_GAP + _CB_W + _CB_RIGHT if last else _RIGHT)
+        fh = _BOTTOM + _BOX_H + _TOP
+        f = plt.figure(figsize=(fw, fh))
+        axs.append(f.add_axes([_LEFT / fw, _BOTTOM / fh, _BOX_W / fw, _BOX_H / fh]))
+        caxs.append(f.add_axes([(_LEFT + _BOX_W + _CB_GAP) / fw, _BOTTOM / fh, _CB_W / fw, _BOX_H / fh])
+                    if last else None)
+        figs.append(f)
+    labels = [(rf"$\log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{true}}}} - \log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{NN}}}}$",
+               rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1}}$")
+              for s in ("exp", "obs", r"exp,\,Asimov", r"obs,\,Asimov")]
+    _make_plot(None, axs, xs, ys, None, None, None, pct=pct, pct_exp=pct_exp, pct_obs=pct_obs, caxes=caxs,
+               labels=labels, subtitles=False, same_y=True, plain_x=True, same_z=True)
+    for f, slug in zip(figs, PANEL_SLUGS):
+        for ext in (".pdf", ".png"):      # no bbox_inches="tight": it would crop each panel differently
+            f.savefig(f"{stem}_{slug}{ext}", dpi=150)
+        plt.close(f)
+    print(f"  Saved: {stem}_{{{','.join(PANEL_SLUGS)}}}.pdf")
 
 
 def make_relative_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
@@ -552,6 +573,9 @@ def process_model(onnx_path: str, out_dir: str, max_events: int | None, panels: 
     if isinstance(dataset_cfg, list):
         dataset_cfg = dataset_cfg[0]
     pct_exp_final, pct_obs_final = _get_final_cuts(dataset_cfg)
+    np.savez_compressed(os.path.join(out_dir, f"{model_name}_preds.npz"), truth=nLL1_truth, pred=nLL1_pred,
+                        analysis=analysis, pct_exp_final=np.nan if pct_exp_final is None else pct_exp_final,
+                        pct_obs_final=np.nan if pct_obs_final is None else pct_obs_final)
     make_residual_plot(
         nLL1_truth, nLL1_pred, analysis,
         os.path.join(out_dir, f"{model_name}_residuals_final.pdf"),
@@ -589,7 +613,26 @@ def main() -> None:
                         help="Output directory for plots (default: %(default)s)")
     parser.add_argument("--panels", action="store_true",
                         help="also write each residual panel as its own figure (<stem>_<panel>.pdf/.png)")
+    parser.add_argument("--from-preds", nargs="+", metavar="NPZ",
+                        help="redraw only the panels from saved <model>_preds.npz files (no ONNX, no data needed)")
+    parser.add_argument("--cut", default="final",
+                        help="with --from-preds: 'final' (the per-dataset cuts), 'nocut', or a percentile like 99.9")
     args = parser.parse_args()
+
+    if args.from_preds:
+        os.makedirs(args.out_dir, exist_ok=True)
+        for npz in args.from_preds:
+            d = np.load(npz)
+            name = os.path.basename(npz)[:-len("_preds.npz")]
+            if args.cut == "final":
+                f = lambda v: None if np.isnan(v) else float(v)
+                kw, suf = dict(pct_exp=f(d["pct_exp_final"]), pct_obs=f(d["pct_obs_final"])), "final"
+            else:
+                pct = None if args.cut == "nocut" else float(args.cut)
+                pct = int(pct) if pct is not None and pct.is_integer() else pct
+                kw, suf = dict(pct=pct), _pct_suffix(pct)
+            make_panels(d["truth"], d["pred"], os.path.join(args.out_dir, f"{name}_residuals_{suf}"), **kw)
+        return
 
     max_events = args.max_events or None
 
