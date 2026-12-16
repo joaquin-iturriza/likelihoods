@@ -294,11 +294,11 @@ def _apply_style(ax, xlabel, ylabel, subtitle, plain_x=False):
 
 
 def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None, pct_obs=None,
-               caxes=None, labels=None, subtitles=True, same_y=False, plain_x=False):
+               caxes=None, labels=None, subtitles=True, same_y=False, plain_x=False, same_z=False):
     """caxes: one colorbar axis per panel (fixed layout) instead of stealing room from each panel;
     labels: one (xlabel, ylabel) per panel instead of the shared pair; subtitles=False: no panel titles;
     same_y: one y range for all four panels (the union of theirs); plain_x: x tick labels as plain numbers
-    (0.01, 10), no x10^n multiplier."""
+    (0.01, 10), no x10^n multiplier; same_z: one colour scale (counts) for all four panels."""
     #fig.suptitle(title, fontsize=_FONTSIZE + 2, y=1.01)
 
     cmap = plt.cm.plasma.copy()
@@ -315,22 +315,21 @@ def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None,
     if same_y:
         y_ranges = [(min(r[0] for r in y_ranges), max(r[1] for r in y_ranges))] * len(ys)
 
-    for i, (ax, subtitle) in enumerate(zip(np.ravel(axes), SUBPLOT_TITLES)):
-        x, y = xs[i], ys[i]
+    hists = []
+    for i in range(len(xs)):
+        n_bins = max(40, min(80, int(np.sqrt(len(xs[i]) / 10))))
+        hists.append(np.histogram2d(xs[i], ys[i], bins=[n_bins, n_bins], range=[x_limits[i], y_ranges[i]]))
+    vmax_all = max(h[0].max() for h in hists)
 
+    for i, (ax, subtitle) in enumerate(zip(np.ravel(axes), SUBPLOT_TITLES)):
         x_lo, x_hi = x_limits[i]
         y_lo, y_hi = y_ranges[i]
-
-        n_bins = max(40, min(80, int(np.sqrt(len(x) / 10))))
-        counts, xedges, yedges = np.histogram2d(
-            x, y, bins=[n_bins, n_bins],
-            range=[[x_lo, x_hi], [y_lo, y_hi]],
-        )
+        counts, xedges, yedges = hists[i]
         counts_ma = np.ma.masked_where(counts == 0, counts)
 
         im = ax.pcolormesh(
             xedges, yedges, counts_ma.T,
-            norm=LogNorm(vmin=1, vmax=counts.max()),
+            norm=LogNorm(vmin=1, vmax=vmax_all if same_z else counts.max()),
             cmap=cmap, rasterized=True,
         )
         if caxes is None:
@@ -444,7 +443,7 @@ def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
         labels = [(rf"$\log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{true}}}} - \log L^{{\mathrm{{{s}}}}}_{{\mu=1,\,\mathrm{{NN}}}}$",
                    rf"$-\log L^{{\mathrm{{{s}}}}}_{{\mu=1}}$")
                   for s in ("exp", "obs", r"exp,\,Asimov", r"obs,\,Asimov")]
-        _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, same_y=True, plain_x=True, **kw)
+        _make_plot(None, axs, xs, ys, caxes=caxs, labels=labels, subtitles=False, same_y=True, plain_x=True, same_z=True, **kw)
         stem = out_path[:-4] if out_path.lower().endswith((".pdf", ".png")) else out_path
         for f, slug in zip(figs, PANEL_SLUGS):
             for ext in (".pdf", ".png"):      # no bbox_inches="tight": it would crop each panel differently
