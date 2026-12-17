@@ -22,6 +22,7 @@ import sys
 import json
 import re
 import argparse
+import subprocess
 import numpy as np
 import onnx
 import onnxruntime as ort
@@ -291,6 +292,8 @@ def _apply_style(ax, xlabel, ylabel, subtitle, plain_x=False):
     ax.set_ylabel(ylabel, fontsize=_FONTSIZE)
     ax.set_title(subtitle, fontsize=_FONTSIZE)
     ax.tick_params(labelsize=_FONTSIZE - 1)
+    ax.yaxis.get_offset_text().set_fontsize(_FONTSIZE - 3)
+    ax.xaxis.get_offset_text().set_fontsize(_FONTSIZE - 3)
 
 
 def _make_plot(fig, axes, xs, ys, xlabel, ylabel, title, pct=None, pct_exp=None, pct_obs=None,
@@ -420,6 +423,16 @@ PANEL_SLUGS = ["prefit_exp", "obs", "prefit_expA", "obsA"]
 def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
                        title: str, out_path: str, pct=None, pct_exp=None, pct_obs=None,
                        panels: bool = False) -> None:
+    global _FONTSIZE
+    old_fs, _FONTSIZE = _FONTSIZE, _PANEL_FONTSIZE
+    try:
+        with plt.rc_context(_PANEL_RC):
+            _make_panels(nLLs_truth, nLLs_pred, stem, pct, pct_exp, pct_obs)
+    finally:
+        _FONTSIZE = old_fs
+
+
+def _make_panels(nLLs_truth, nLLs_pred, stem, pct, pct_exp, pct_obs):
     residuals = nLLs_pred - nLLs_truth
     xs = [residuals[:, i] for i in range(4)]
     ys = [nLLs_truth[:, i] for i in range(4)]
@@ -441,13 +454,26 @@ def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
 
 # panel geometry in inches: every panel has the same plot box, only the last (rightmost in the paper) carries the
 # colour bar, which all four share, so its page is wider; include them in LaTeX at the same height
-_BOX_W, _BOX_H, _LEFT, _BOTTOM, _TOP, _RIGHT = 3.1, 3.8, 1.2, 0.8, 0.4, 0.3
-_CB_GAP, _CB_W, _CB_RIGHT = 0.12, 0.19, 0.8
+_BOX_W, _BOX_H, _LEFT, _BOTTOM, _TOP, _RIGHT = 3.1, 3.8, 1.15, 1.05, 0.45, 0.6
+_CB_GAP, _CB_W, _CB_RIGHT = 0.1, 0.19, 0.95
+# LaTeX text (Computer Modern, as in the paper and its limit plots), sized for four panels side by side in the paper
+_PANEL_RC = {"text.usetex": True, "font.family": "serif", "font.serif": ["Computer Modern Roman"]}
+_PANEL_FONTSIZE = 22
 
 
 def make_panels(nLLs_truth, nLLs_pred, stem, pct=None, pct_exp=None, pct_obs=None):
     """The four residual panels, one figure each (<stem>_<panel>.pdf/.png): no title, the axes name the likelihood,
     one y range and one colour scale for all four, the colour bar only on the last panel."""
+    global _FONTSIZE
+    old_fs, _FONTSIZE = _FONTSIZE, _PANEL_FONTSIZE
+    try:
+        with plt.rc_context(_PANEL_RC):
+            _make_panels(nLLs_truth, nLLs_pred, stem, pct, pct_exp, pct_obs)
+    finally:
+        _FONTSIZE = old_fs
+
+
+def _make_panels(nLLs_truth, nLLs_pred, stem, pct, pct_exp, pct_obs):
     residuals = nLLs_pred - nLLs_truth
     xs = [residuals[:, i] for i in range(4)]
     ys = [nLLs_truth[:, i] for i in range(4)]
@@ -467,9 +493,11 @@ def make_panels(nLLs_truth, nLLs_pred, stem, pct=None, pct_exp=None, pct_obs=Non
     _make_plot(None, axs, xs, ys, None, None, None, pct=pct, pct_exp=pct_exp, pct_obs=pct_obs, caxes=caxs,
                labels=labels, subtitles=False, same_y=True, plain_x=True, same_z=True)
     for f, slug in zip(figs, PANEL_SLUGS):
-        for ext in (".pdf", ".png"):      # no bbox_inches="tight": it would crop each panel differently
-            f.savefig(f"{stem}_{slug}{ext}", dpi=150)
+        out = f"{stem}_{slug}"
+        f.savefig(out + ".pdf")           # no bbox_inches="tight": it would crop each panel differently
         plt.close(f)
+        # the png is rasterised from the pdf: usetex png output would need dvipng
+        subprocess.run(["pdftoppm", "-png", "-r", "150", "-singlefile", out + ".pdf", out], check=True)
     print(f"  Saved: {stem}_{{{','.join(PANEL_SLUGS)}}}.pdf")
 
 
