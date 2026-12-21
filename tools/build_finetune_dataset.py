@@ -11,7 +11,7 @@ plus a replay sample of the base model's own data, written as a fixed on-disk sp
     forgetting check, evaluated separately.
 
     python tools/build_finetune_dataset.py --old DATASET --new NEW.npy --out NAME
-        [--old-frac 0.1] [--val-points 0.15] [--test-points 0.15] [--train-test-val 0.4 0.5 0.1]
+        [--old-frac 0.1] [--val-points 0.15] [--test-points 0.15] [--train-test-val 0.4 0.5 0.1] [--points-like BASE]
 
 Writes data/NAME.npy (train), data/NAME_val.npy, data/NAME_test.npy.
 """
@@ -37,6 +37,10 @@ def main():
     p.add_argument("--test-points", type=float, default=0.15)
     p.add_argument("--train-test-val", type=float, nargs=3, default=[0.4, 0.5, 0.1])
     p.add_argument("--seed", type=int, default=1234)
+    p.add_argument("--points-like", default=None,
+                   help="base dataset of an earlier fine-tune set built from the same --new scan: "
+                        "split the mass points exactly as that set did (same seed and replay draws "
+                        "replayed), so a fine-tune of a retrained base is tested on the same points")
     a = p.parse_args()
     data_dir = os.path.join(REPO, "data")
     rng = np.random.default_rng(a.seed)
@@ -55,7 +59,15 @@ def main():
     new = np.load(a.new)
     point = np.load(a.new.replace(".npy", "_points.npy"))
     assert new.shape[1] == old.shape[1], f"new rows have {new.shape[1]} columns, old {old.shape[1]}"
-    pts = rng.permutation(np.unique(point))
+    if a.points_like:  # replay that build's rng draws, then its mass-point permutation
+        ref, ref_split = load_ordered(data_dir, a.points_like)
+        assert ref_split is not None, "--points-like takes a presplit base"
+        prng = np.random.default_rng(a.seed)
+        prng.choice(ref_split[0], int(round(a.old_frac * ref_split[0])), replace=False)
+        prng.choice(ref_split[1], int(round(a.old_frac * ref_split[1])), replace=False)
+        pts = prng.permutation(np.unique(point))
+    else:
+        pts = rng.permutation(np.unique(point))
     n_te, n_vp = int(round(a.test_points * len(pts))), int(round(a.val_points * len(pts)))
     te, va = np.isin(point, pts[:n_te]), np.isin(point, pts[n_te:n_te + n_vp])
     new_tr, new_va, new_te = new[~te & ~va], new[va], new[te]
