@@ -423,16 +423,6 @@ PANEL_SLUGS = ["prefit_exp", "obs", "prefit_expA", "obsA"]
 def make_residual_plot(nLLs_truth: np.ndarray, nLLs_pred: np.ndarray,
                        title: str, out_path: str, pct=None, pct_exp=None, pct_obs=None,
                        panels: bool = False) -> None:
-    global _FONTSIZE
-    old_fs, _FONTSIZE = _FONTSIZE, _PANEL_FONTSIZE
-    try:
-        with plt.rc_context(_PANEL_RC):
-            _make_panels(nLLs_truth, nLLs_pred, stem, pct, pct_exp, pct_obs)
-    finally:
-        _FONTSIZE = old_fs
-
-
-def _make_panels(nLLs_truth, nLLs_pred, stem, pct, pct_exp, pct_obs):
     residuals = nLLs_pred - nLLs_truth
     xs = [residuals[:, i] for i in range(4)]
     ys = [nLLs_truth[:, i] for i in range(4)]
