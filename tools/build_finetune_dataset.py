@@ -41,6 +41,8 @@ def main():
                    help="base dataset of an earlier fine-tune set built from the same --new scan: "
                         "split the mass points exactly as that set did (same seed and replay draws "
                         "replayed), so a fine-tune of a retrained base is tested on the same points")
+    p.add_argument("--points-like-frac", type=float, default=None,
+                   help="--old-frac that earlier build used (default: this build's --old-frac)")
     a = p.parse_args()
     data_dir = os.path.join(REPO, "data")
     rng = np.random.default_rng(a.seed)
@@ -63,8 +65,9 @@ def main():
         ref, ref_split = load_ordered(data_dir, a.points_like)
         assert ref_split is not None, "--points-like takes a presplit base"
         prng = np.random.default_rng(a.seed)
-        prng.choice(ref_split[0], int(round(a.old_frac * ref_split[0])), replace=False)
-        prng.choice(ref_split[1], int(round(a.old_frac * ref_split[1])), replace=False)
+        f_ref = a.old_frac if a.points_like_frac is None else a.points_like_frac
+        prng.choice(ref_split[0], int(round(f_ref * ref_split[0])), replace=False)
+        prng.choice(ref_split[1], int(round(f_ref * ref_split[1])), replace=False)
         pts = prng.permutation(np.unique(point))
         rng.permutation(np.unique(point))  # keep rng's sequence as without --points-like
     else:
