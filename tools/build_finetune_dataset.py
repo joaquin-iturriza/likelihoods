@@ -66,6 +66,7 @@ def main():
         prng.choice(ref_split[0], int(round(a.old_frac * ref_split[0])), replace=False)
         prng.choice(ref_split[1], int(round(a.old_frac * ref_split[1])), replace=False)
         pts = prng.permutation(np.unique(point))
+        rng.permutation(np.unique(point))  # keep rng's sequence as without --points-like
     else:
         pts = rng.permutation(np.unique(point))
     n_te, n_vp = int(round(a.test_points * len(pts))), int(round(a.val_points * len(pts)))
