@@ -20,7 +20,7 @@ ccin2p3:
   cpu:
     partition: htc
     account:   lpnhe
-    mem_per_cpu: 2G
+    mem_per_cpu: 8G                # 2G killed the export of a 1M-row run (EWKinos)
 jeanzay:
   env:
     kind: shared
