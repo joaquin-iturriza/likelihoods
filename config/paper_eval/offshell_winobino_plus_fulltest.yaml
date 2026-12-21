@@ -1,0 +1,14 @@
+# Test split for the paper's ATLAS-SUSY-2019-09 off-shell delta plots (tools/validation_plots.py --test-from).
+# The published wino/bino(+) + WW models (V1_20261009 and its fine-tune V1_20261106) were trained on a 70/15/15 split
+# of the original scan whose test file kept only 1,490 rows. This is the same split with every held-out test row
+# kept (44,160 scan rows + the 149 WW test rows), built with
+#   tools/build_retrain_dataset.py --old 2106.01676-offshell-winobino-plus-fluct20_-300k
+#     --out zz_paper_winobino-plus-tchiwzoff-retrain-fulltest
+#     --split-like 2106.01676-winobino-minus-tchiwzoff-retrain --test-all-old
+# Its train and val files are identical to the published model's.
+data:
+  dataset:
+  - zz_paper_winobino-plus-tchiwzoff-retrain-fulltest
+  data_path: ${oc.env:PROJECT_DIR,.}/data
+  train_test_val: [0.7, 0.15, 0.15]
+  subsample: null
